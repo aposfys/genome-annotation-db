@@ -513,6 +513,23 @@ def test_all_strategies_share_the_inclusive_convention(interval_db):
         assert [r[0] for r in touching] == ["G1"], strategy.name
 
 
+def test_region_stats_lengths_are_inclusive(interval_db):
+    """The same off-by-one, one layer up: a span of [100, 900] is 801 bases.
+
+    The overlap predicate had tests for this convention and the reported lengths
+    did not, so every length in results/intervals.json was one base short.
+    """
+    from genomedb import intervals
+
+    # G1 spans 100-900 and G2 spans 200-800. G3 is rejected for its invalid strand.
+    assert intervals.region_stats(interval_db) == {
+        "genes": 2,
+        "shortest_bp": 601,
+        "longest_bp": 801,
+        "mean_bp": 701.0,
+    }
+
+
 # --- normalisation -----------------------------------------------------------
 
 

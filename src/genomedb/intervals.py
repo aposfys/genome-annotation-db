@@ -337,10 +337,15 @@ def windows(
 
 
 def region_stats(conn: Connection) -> dict[str, Any]:
-    """Facts about the interval data that explain the benchmark's shape."""
+    """Facts about the interval data that explain the benchmark's shape.
+
+    Lengths carry the ``+ 1`` the inclusive convention requires. A gene at
+    ``[100, 900]`` is 801 bases long, not 800, and ``gene_end - gene_start`` on
+    its own is the half-open answer to a question these coordinates do not ask.
+    """
     _, rows = conn.query(
-        "SELECT COUNT(*), MIN(gene_end - gene_start), MAX(gene_end - gene_start),"
-        " AVG(gene_end - gene_start) FROM gene"
+        "SELECT COUNT(*), MIN(gene_end - gene_start + 1), MAX(gene_end - gene_start + 1),"
+        " AVG(gene_end - gene_start + 1) FROM gene"
     )
     count, shortest, longest, mean = rows[0]
     return {

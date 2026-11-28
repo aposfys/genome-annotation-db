@@ -8,9 +8,9 @@
     "fastest": "btree",
     "region_stats": {
       "genes": 769,
-      "shortest_bp": 203,
-      "longest_bp": 2057828,
-      "mean_bp": 59476.9
+      "shortest_bp": 204,
+      "longest_bp": 2057829,
+      "mean_bp": 59477.9
     },
     "speedup_over_btree": {
       "btree": 1.0,
