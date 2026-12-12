@@ -243,6 +243,10 @@ def measure_denormalisation(conn: Connection, repeats: int = 20) -> dict[str, An
         " WHERE live.n_exons <> d.n_exons"
     )
 
+    # A scratch table. Left behind, it would sit in the user's database.
+    conn.execute("DROP TABLE IF EXISTS transcript_denorm")
+    conn.commit()
+
     return {
         "rows": len(counts),
         "normalised_ms": round(normalised * 1000, 3),

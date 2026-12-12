@@ -140,7 +140,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     """Time every query with and without the secondary indexes."""
     with connection(args.db_url, args.sqlite_path) as conn:
         comparisons = benchmark.compare(conn, args.sql_dir, repeats=args.repeats)
-        summary = benchmark.summarise(comparisons)
+        summary = benchmark.summarise(comparisons, args.repeats)
 
         print()
         print(benchmark.render(comparisons))
@@ -187,8 +187,7 @@ def _common_options() -> argparse.ArgumentParser:
 def cmd_region(args: argparse.Namespace) -> int:
     """Genes overlapping a genomic window."""
     with connection(args.db_url, args.sqlite_path) as conn:
-        if args.strategy != "btree":
-            intervals.build(conn, args.strategy)
+        intervals.ensure(conn, args.strategy)
         rows = intervals.query(conn, args.strategy, args.chrom, args.start, args.end)
         print(
             f"# {args.chrom}:{args.start:,}-{args.end:,}  "
@@ -233,7 +232,10 @@ def cmd_scaling(args: argparse.Namespace) -> int:
             f"The genome supplies {available:,} genes; measuring at {sizes}"
             f" rather than {list(requested)}"
         )
-    with connection(args.db_url, args.sqlite_path) as conn:
+    # Everything this measures is built from the export files, so it runs in a
+    # scratch database. Run against the real one, it left 11 MB of synthetic
+    # tables behind in it.
+    with connection("sqlite:///:memory:") as conn:
         origin = "synthetic intervals" if args.synthetic else "real gene coordinates"
         print(f"Point lookup, with and without an index ({origin}):")
         point = scaling.measure_point_lookups(conn, sizes, probes=args.probes, data_dir=source)

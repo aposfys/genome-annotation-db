@@ -16,15 +16,15 @@ that reproduces.
 
 | Query | Rows | Wall time | Speed-up | VM steps (without → with) | Work ratio |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Q1, transcripts of a named gene | 2 | 2.31 → 0.05 ms | 44× | 59,746 → **61** | **979×** |
-| Q2, most heavily transcribed genes | 20 | 11.6 → 6.7 ms | 1.7× | 281,488 → 230,199 | 1.2× |
-| Q3, transcripts with the most exons | 30 | 96.1 → 93.5 ms | 1.0× | 2,810,638 → 2,810,638 | **1.0×** |
-| Q4, genes carrying ≥ 20 GO terms | 219 | 7.5 → 7.2 ms | 1.0× | 290,146 → 290,146 | **1.0×** |
-| Q5, annotation depth per GO namespace | 3 | 9.0 → 8.3 ms | 1.1× | 258,238 → 176,553 | 1.5× |
-| Q6, structure of genes carrying a GO term | 13 | 9.5 → 1.8 ms | 5.1× | 176,706 → 79,462 | 2.2× |
-| Q7, exon reuse across transcripts | 702 | 129.4 → 114.2 ms | 1.1× | 3,394,126 → 3,394,126 | **1.0×** |
+| Q1, transcripts of a named gene | 2 | 1.21 → 0.01 ms | 148× | 59,746 → **61** | **979×** |
+| Q2, most heavily transcribed genes | 20 | 6.2 → 3.8 ms | 1.6× | 281,488 → 230,199 | 1.2× |
+| Q3, transcripts with the most exons | 30 | 55.9 → 52.2 ms | 1.1× | 2,810,638 → 2,810,638 | **1.0×** |
+| Q4, genes carrying ≥ 20 GO terms | 219 | 5.1 → 3.9 ms | 1.3× | 290,146 → 290,146 | **1.0×** |
+| Q5, annotation depth per GO namespace | 3 | 4.9 → 4.6 ms | 1.1× | 258,238 → 176,553 | 1.5× |
+| Q6, structure of genes carrying a GO term | 13 | 5.6 → 1.0 ms | 5.5× | 176,706 → 79,462 | 2.2× |
+| Q7, exon reuse across transcripts | 702 | 76.1 → 63.3 ms | 1.2× | 3,394,828 → 3,394,828 | **1.0×** |
 
-**Q1 does 979× less work with the index, and runs 44× faster by the clock.** The wall-clock
+**Q1 does 979× less work with the index, and runs 148× faster by the clock.** The wall-clock
 figure includes fixed per-query overhead (parsing, planning, returning rows) that no index
 can remove. The work ratio shows the index eliminating 99.9% of the instructions. The
 wall-clock ratio also moves between runs and machines, which is why the work ratio is the

@@ -104,7 +104,8 @@ INTEGRITY_CHECKS: tuple[Check, ...] = (
         "SELECT COUNT(*) FROM ("
         "  SELECT transcript_id FROM transcript_exon"
         "  GROUP BY transcript_id"
-        "  HAVING MAX(exon_rank) <> COUNT(*)"
+        "  HAVING MIN(exon_rank) <> 1 OR MAX(exon_rank) <> COUNT(*)"
+        "    OR COUNT(DISTINCT exon_rank) <> COUNT(*)"
         ") AS t",
         description="transcripts whose exon ranks are not 1..n",
     ),

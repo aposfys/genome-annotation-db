@@ -24,8 +24,8 @@ release was not recorded at the time. What the files themselves show is limited.
   have different start or end coordinates in the two files. They therefore come from
   different Ensembl releases.
 - `genomedb fetch` holds the queries in [`biomart.py`](../src/genomedb/biomart.py), but it does
-  not reproduce these files. Its pinned archive URL does not resolve to a BioMart service, its
-  chromosome 20 and 21 gene query has no protein-coding filter, and it asks for unique rows,
+  not reproduce these files. Its chromosome 20 and 21 gene query has no protein-coding
+  filter, and it asks for unique rows,
   while the committed GO export repeats each gene–GO pair about five times.
 
 Every number in this repository comes from the committed files as they are, so the results

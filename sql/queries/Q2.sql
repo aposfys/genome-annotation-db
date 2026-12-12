@@ -1,4 +1,4 @@
--- Q2. The most heavily transcribed genes on a chromosome.
+-- Q2. The most heavily transcribed genes.
 -- An inner join would be equivalent given the HAVING clause, but LEFT JOIN
 -- states the intent: count transcripts per gene, then keep those that have any.
 SELECT
