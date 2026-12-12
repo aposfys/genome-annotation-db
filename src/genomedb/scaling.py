@@ -339,7 +339,12 @@ def measure_interval_strategies(
         conn.executemany(
             "INSERT INTO synthetic_bin (id, bin, span_start, span_end) VALUES (?,?,?,?)",
             [
-                (identifier, intervals.assign_bin(start, end, offsets), start, end)
+                (
+                    identifier,
+                    intervals.assign_bin(*intervals.half_open(start, end), offsets),
+                    start,
+                    end,
+                )
                 for identifier, _, start, end in rows
             ],
         )
@@ -379,7 +384,7 @@ def measure_interval_strategies(
 
         start_time = time.perf_counter()
         for s, e in queries:
-            bins = intervals.overlapping_bins(s, e, offsets)
+            bins = intervals.overlapping_bins(*intervals.half_open(s, e), offsets)
             placeholders = ", ".join("?" for _ in bins)
             conn.query(
                 f"SELECT id FROM synthetic_bin WHERE bin IN ({placeholders})"

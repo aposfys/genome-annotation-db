@@ -128,6 +128,17 @@ def overlapping_bins(
     return bins
 
 
+def half_open(start: int, end: int) -> tuple[int, int]:
+    """A 1-based inclusive interval as the 0-based half-open one the bins use.
+
+    Only the start moves. Passing the inclusive start unchanged shifts it one
+    base right, which goes unnoticed until an interval touches a window on a
+    128 kb bin edge: the two then land in different bins and the overlap is
+    missed.
+    """
+    return max(start - 1, 0), end
+
+
 # --- the three strategies ----------------------------------------------------
 
 
@@ -188,7 +199,7 @@ def build_binning(conn: Connection) -> None:
         "INSERT INTO gene_bin (gene_id, chrom, bin, gene_start, gene_end)"
         " VALUES (?, ?, ?, ?, ?)",
         [
-            (gene_id, chrom, assign_bin(start, end, offsets), start, end)
+            (gene_id, chrom, assign_bin(*half_open(start, end), offsets), start, end)
             for gene_id, chrom, start, end in rows
         ],
     )
@@ -241,6 +252,26 @@ def build(conn: Connection, strategy: str) -> None:
     BUILDERS[strategy](conn)
 
 
+# The table each strategy answers from. The B-tree needs none of its own.
+STRUCTURES = {"binning": "gene_bin", "rtree": "gene_rtree"}
+
+
+def ensure(conn: Connection, strategy: str) -> None:
+    """Build a strategy's structure only if it is not already there.
+
+    A lookup should not rewrite the database. ``load.create_schema`` drops
+    these tables with the data they were derived from, so one that exists was
+    built from the genes now loaded.
+    """
+    table = STRUCTURES.get(strategy)
+    if table is None:
+        return
+    try:
+        conn.scalar(f"SELECT 1 FROM {table} LIMIT 1")
+    except Exception:
+        build(conn, strategy)
+
+
 # --- querying ----------------------------------------------------------------
 
 # Inclusive convention throughout: [start, end], matching Ensembl. Two intervals
@@ -283,7 +314,7 @@ def query(conn: Connection, strategy: str, chrom: str, start: int, end: int) -> 
     if strategy == "btree":
         _, rows = conn.query(BTREE_SQL, (chrom, end, start))
     elif strategy == "binning":
-        bins = overlapping_bins(start, end, dataset_scheme(conn))
+        bins = overlapping_bins(*half_open(start, end), dataset_scheme(conn))
         _, rows = conn.query(binning_sql(bins), (chrom, *bins, end, start))
     elif strategy == "rtree":
         _, rows = conn.query(RTREE_SQL, (end, start, chrom))
@@ -300,7 +331,7 @@ def plan(conn: Connection, strategy: str, chrom: str, start: int, end: int) -> s
     if strategy == "btree":
         sql, params = BTREE_SQL, (chrom, end, start)
     elif strategy == "binning":
-        bins = overlapping_bins(start, end, dataset_scheme(conn))
+        bins = overlapping_bins(*half_open(start, end), dataset_scheme(conn))
         sql, params = binning_sql(bins), (chrom, *bins, end, start)
     else:
         sql, params = RTREE_SQL, (end, start, chrom)

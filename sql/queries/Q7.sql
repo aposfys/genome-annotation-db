@@ -1,6 +1,7 @@
 -- Q7. How much each gene reuses its exons across transcripts.
--- An exon used by two or more transcripts of the same gene is a constitutive
--- exon; one used by a single transcript is where alternative splicing differs.
+-- An exon used by two or more transcripts of the same gene is shared; one
+-- used by a single transcript is where alternative splicing differs. Shared is
+-- weaker than constitutive, which means present in every transcript.
 -- This is the query the many-to-many exon model exists to make possible.
 WITH gene_exon_usage AS (
     SELECT
@@ -20,4 +21,4 @@ FROM gene AS g
 JOIN gene_exon_usage AS geu ON geu.gene_id = g.gene_id
 GROUP BY g.gene_id, g.gene_name
 HAVING COUNT(DISTINCT geu.exon_id) > 1
-ORDER BY shared_exons DESC, total_unique_exons DESC;
+ORDER BY shared_exons DESC, total_unique_exons DESC, g.gene_id;

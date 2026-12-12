@@ -28,6 +28,10 @@ GO_NAMESPACES = {
 # enough for the round-trip cost to dominate otherwise.
 BATCH_SIZE = 5_000
 
+# Derived from the tables below by the interval and normalisation commands.
+# Dropped with them, so a rebuild cannot leave one describing the old data.
+DERIVED_TABLES = ("gene_bin", "gene_rtree", "gene_rtree_map", "transcript_denorm")
+
 TABLES_IN_DEPENDENCY_ORDER = (
     "gene_go",
     "transcript_exon",
@@ -100,16 +104,29 @@ def _batched(rows: list[tuple], size: int = BATCH_SIZE) -> Iterator[list[tuple]]
 
 
 def _insert(conn: Connection, sql: str, rows: list[tuple]) -> int:
-    total = 0
     for batch in _batched(rows):
-        total += max(conn.executemany(sql, batch), 0) or len(batch)
+        conn.executemany(sql, batch)
     conn.commit()
     return len(rows)
 
 
+def _span(start: str, end: str) -> tuple[int, int] | None:
+    """A coordinate pair as integers, or None when it is not a usable span.
+
+    The schema's CHECK constraints refuse an inverted span too, but they do it
+    by aborting the whole load. Catching it here turns one bad row into one
+    reported rejection.
+    """
+    try:
+        low, high = int(start), int(end)
+    except ValueError:
+        return None
+    return (low, high) if low <= high else None
+
+
 def create_schema(conn: Connection, sql_dir: Path, with_indexes: bool = True) -> None:
     """Drop everything and rebuild from the DDL files."""
-    for table in TABLES_IN_DEPENDENCY_ORDER:
+    for table in DERIVED_TABLES + TABLES_IN_DEPENDENCY_ORDER:
         conn.execute(f"DROP TABLE IF EXISTS {table}")
     conn.commit()
 
@@ -128,11 +145,21 @@ def load_genes(conn: Connection, path: Path, report: LoadReport) -> set[str]:
         gene_id = record["Gene stable ID"].strip()
         strand = record["Strand"].strip()
 
+        if not gene_id:
+            report.reject("gene: no gene_id", f"name {record['Gene name'].strip()!r}")
+            continue
         if strand not in {"1", "-1"}:
             report.reject("gene: strand not 1 or -1", f"{gene_id} strand={strand!r}")
             continue
         if gene_id in accepted:
             report.reject("gene: duplicate gene_id", gene_id)
+            continue
+        span = _span(record["Gene start (bp)"], record["Gene end (bp)"])
+        if span is None:
+            report.reject(
+                "gene: start and end are not a valid span",
+                f"{gene_id} {record['Gene start (bp)']!r}-{record['Gene end (bp)']!r}",
+            )
             continue
 
         rows.append(
@@ -140,8 +167,7 @@ def load_genes(conn: Connection, path: Path, report: LoadReport) -> set[str]:
                 gene_id,
                 record["Gene name"].strip() or None,
                 record["Chromosome/scaffold name"].strip(),
-                int(record["Gene start (bp)"]),
-                int(record["Gene end (bp)"]),
+                *span,
                 int(strand),
                 record["Gene type"].strip(),
             )
@@ -181,28 +207,32 @@ def load_transcripts_and_exons(
             )
             continue
 
+        tx_span = _span(record["Transcript start (bp)"], record["Transcript end (bp)"])
+        exon_span = _span(record["Exon region start (bp)"], record["Exon region end (bp)"])
+        rank = record["Exon rank in transcript"].strip()
+        if tx_span is None or exon_span is None or not rank.isdigit() or rank == "0":
+            report.reject(
+                "transcript_exon: span or exon rank not valid", f"{transcript_id}/{exon_id}"
+            )
+            continue
+
         if transcript_id not in transcripts:
             length = record.get("Transcript length (including UTRs and CDS)", "").strip()
             transcripts[transcript_id] = (
                 transcript_id,
                 gene_id,
-                int(record["Transcript start (bp)"]),
-                int(record["Transcript end (bp)"]),
+                *tx_span,
                 int(length) if length.isdigit() else None,
             )
 
         if exon_id not in exons:
-            exons[exon_id] = (
-                exon_id,
-                int(record["Exon region start (bp)"]),
-                int(record["Exon region end (bp)"]),
-            )
+            exons[exon_id] = (exon_id, *exon_span)
 
         key = (transcript_id, exon_id)
         if key in pairs:
             report.reject("transcript_exon: duplicate pair", f"{transcript_id}/{exon_id}")
             continue
-        pairs[key] = (transcript_id, exon_id, int(record["Exon rank in transcript"]))
+        pairs[key] = (transcript_id, exon_id, int(rank))
 
     report.inserted["transcript"] = _insert(
         conn,

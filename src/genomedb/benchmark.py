@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .db import Connection
-from .queries import QUERIES, Query, run
+from .queries import QUERIES, Query
 
 # Repeats per query. Enough to see past scheduler noise without making the whole
 # benchmark slow; the median is reported rather than the mean so one outlier
@@ -126,9 +126,11 @@ def time_query(
     durations: list[float] = []
     rows: list[tuple] = []
 
+    # Only the statement is timed. Reading the .sql file inside the loop costs
+    # more than an indexed point lookup does, so it hid most of that speed-up.
     for _ in range(repeats):
         start = time.perf_counter()
-        _, rows = run(conn, query, sql_dir)
+        _, rows = conn.query(statement, query.defaults)
         durations.append(time.perf_counter() - start)
 
     # Counted in a separate pass: the progress handler that makes it possible
@@ -188,13 +190,13 @@ def compare(conn: Connection, sql_dir: Path, repeats: int = REPEATS) -> list[Com
     ]
 
 
-def summarise(comparisons: Sequence[Comparison]) -> dict[str, Any]:
+def summarise(comparisons: Sequence[Comparison], repeats: int = REPEATS) -> dict[str, Any]:
     speedups = [c.speedup for c in comparisons if c.speedup != float("inf")]
     total_without = sum(c.without.seconds for c in comparisons)
     total_with = sum(c.with_indexes.seconds for c in comparisons)
     return {
         "queries": len(comparisons),
-        "repeats": REPEATS,
+        "repeats": repeats,
         "total_without_indexes_ms": round(total_without * 1000, 2),
         "total_with_indexes_ms": round(total_with * 1000, 2),
         "overall_speedup": round(total_without / total_with, 2) if total_with else None,

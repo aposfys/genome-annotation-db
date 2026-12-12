@@ -7,8 +7,7 @@ code changed or the download did.
 
 This module holds the queries instead, so the exports can be regenerated from a
 pinned release. As written they do not yet reproduce the committed files. The
-archive URL below does not resolve to a BioMart service, the chromosome 20 and
-21 gene query has no protein-coding filter, and it asks for unique rows while
+chromosome 20 and 21 gene query has no protein-coding filter, and it asks for unique rows while
 the committed GO export repeats each gene-GO pair. docs/DATA.md records what is
 known about where each committed file came from.
 
@@ -31,8 +30,10 @@ from pathlib import Path
 
 # Pinning the release is the point. www.ensembl.org always serves the current
 # release, so a query run against it is not reproducible across releases.
+# Archive hosts are named for the month a release went out, so the host cannot
+# be derived from the release number. Release 113 is October 2024.
 ENSEMBL_RELEASE = 113
-BIOMART_URL = f"https://may{ENSEMBL_RELEASE % 100}.archive.ensembl.org/biomart/martservice"
+BIOMART_URL = "https://oct2024.archive.ensembl.org/biomart/martservice"
 CURRENT_BIOMART_URL = "https://www.ensembl.org/biomart/martservice"
 
 # The chromosomes the relational database covers.

@@ -800,3 +800,174 @@ def test_sizes_beyond_the_real_data_are_reported_not_faked():
     assert available is not None
     assert 10_000_000 not in sizes
     assert max(sizes) == available
+
+
+# --- regressions -------------------------------------------------------------
+
+GENE_HEADER = [
+    "Gene stable ID",
+    "Gene name",
+    "Chromosome/scaffold name",
+    "Gene start (bp)",
+    "Gene end (bp)",
+    "Strand",
+    "Gene type",
+]
+
+
+def test_bins_take_half_open_coordinates_from_inclusive_ones():
+    """Two inclusive intervals sharing one base must share a bin, on any edge."""
+    from genomedb import intervals
+
+    edge = 1 << intervals.BIN_FIRST_SHIFT
+    for boundary in (edge, 8 * edge, 64 * edge):
+        for gene, window in (
+            ((boundary - 500, boundary), (boundary, boundary + 500)),
+            ((boundary, boundary + 500), (boundary - 500, boundary)),
+            ((boundary, boundary), (boundary, boundary)),
+        ):
+            assigned = intervals.assign_bin(*intervals.half_open(*gene), intervals.BIN_OFFSETS)
+            searched = intervals.overlapping_bins(
+                *intervals.half_open(*window), intervals.BIN_OFFSETS
+            )
+            assert assigned in searched, (gene, window)
+
+
+def test_binning_finds_a_gene_touching_a_window_on_a_bin_edge(interval_db):
+    """The off-by-one that no gene on chromosomes 20 and 21 happens to expose.
+
+    A gene ending exactly on a 128 kb bin edge shares one base with a window
+    starting there. The B-tree and the R*Tree found it; binning looked one bin
+    to the right and did not.
+    """
+    from genomedb import intervals
+
+    edge = 1 << intervals.BIN_FIRST_SHIFT
+    insert = (
+        "INSERT INTO gene (gene_id, gene_name, chrom, gene_start, gene_end, strand, biotype)"
+        " VALUES (?, ?, '20', ?, ?, 1, 'protein_coding')"
+    )
+    interval_db.execute(insert, ("GE", "ENDS_ON_EDGE", edge - 72, edge))
+    interval_db.execute(insert, ("GS", "STARTS_ON_EDGE", 2 * edge, 2 * edge + 300))
+    interval_db.commit()
+    for strategy in intervals.STRATEGIES:
+        intervals.build(interval_db, strategy.name)
+
+    for window, expected in (
+        (("20", edge, edge + 128), "GE"),
+        (("20", 2 * edge - 144, 2 * edge), "GS"),
+    ):
+        for strategy in intervals.STRATEGIES:
+            found = [row[0] for row in intervals.query(interval_db, strategy.name, *window)]
+            assert expected in found, (strategy.name, window, found)
+
+
+def test_malformed_gene_rows_are_rejected_not_fatal(tmp_path):
+    """A bad row costs one rejection, not the load."""
+    path = _write_tsv(
+        tmp_path / "genes.tsv",
+        GENE_HEADER,
+        [
+            ["G1", "GOOD", "20", "100", "900", "1", "protein_coding"],
+            ["G2", "INVERTED", "20", "900", "100", "1", "protein_coding"],
+            ["G3", "NOT_A_NUMBER", "20", "NA", "900", "1", "protein_coding"],
+            ["", "NO_ID", "20", "100", "900", "1", "protein_coding"],
+        ],
+    )
+    conn = connect(sqlite_path=tmp_path / "bad.sqlite")
+    load.create_schema(conn, SQL_DIR)
+    report = load.LoadReport()
+
+    accepted = load.load_genes(conn, path, report)
+
+    assert accepted == {"G1"}
+    assert report.rejected["gene: start and end are not a valid span"] == 2
+    assert report.rejected["gene: no gene_id"] == 1
+    conn.close()
+
+
+def test_malformed_exon_rows_are_rejected_not_fatal(tmp_path):
+    header = [
+        "Gene stable ID",
+        "Transcript stable ID",
+        "Transcript start (bp)",
+        "Transcript end (bp)",
+        "Transcript length (including UTRs and CDS)",
+        "Exon stable ID",
+        "Exon rank in transcript",
+        "Exon region start (bp)",
+        "Exon region end (bp)",
+    ]
+    genes = _write_tsv(
+        tmp_path / "genes.tsv",
+        GENE_HEADER,
+        [["G1", "GOOD", "20", "100", "900", "1", "protein_coding"]],
+    )
+    exons = _write_tsv(
+        tmp_path / "transcripts_exons.tsv",
+        header,
+        [
+            ["G1", "T1", "100", "900", "800", "E1", "1", "100", "200"],
+            ["G1", "T1", "100", "900", "800", "E2", "2", "500", "400"],  # inverted exon
+            ["G1", "T1", "100", "900", "800", "E3", "0", "600", "700"],  # ranks start at 1
+            ["G1", "T2", "x", "900", "800", "E4", "1", "600", "700"],  # not a number
+        ],
+    )
+    conn = connect(sqlite_path=tmp_path / "bad.sqlite")
+    load.create_schema(conn, SQL_DIR)
+    report = load.LoadReport()
+
+    load.load_transcripts_and_exons(conn, exons, load.load_genes(conn, genes, report), report)
+
+    assert report.inserted["transcript_exon"] == 1
+    assert report.rejected["transcript_exon: span or exon rank not valid"] == 3
+    conn.close()
+
+
+def test_benchmark_summary_records_the_repeats_it_ran(tiny_db):
+    conn, _ = tiny_db
+    comparisons = benchmark.compare(conn, SQL_DIR, repeats=2)
+    assert benchmark.summarise(comparisons, 2)["repeats"] == 2
+
+
+def test_duplicated_exon_ranks_fail_the_contiguity_check(tiny_db):
+    """Ranks 1, 1, 3 have the right maximum and the right count, and are wrong."""
+    conn, _ = tiny_db
+    conn.execute("INSERT INTO transcript_exon VALUES ('T1', 'E3', 3)")
+    conn.execute(
+        "UPDATE transcript_exon SET exon_rank = 1 WHERE transcript_id = 'T1' AND exon_id = 'E2'"
+    )
+    conn.commit()
+    assert "non_contiguous_exon_ranks" in quality.report(conn)["failed"]
+
+
+def test_measuring_leaves_no_scratch_table_behind(tiny_db):
+    from genomedb import normalisation
+
+    conn, _ = tiny_db
+    normalisation.measure_denormalisation(conn, repeats=1)
+    leftover = conn.scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name = 'transcript_denorm'"
+    )
+    assert leftover == 0
+
+
+def test_a_lookup_reuses_its_structure_and_a_rebuild_drops_it(tiny_db):
+    from genomedb import intervals
+
+    conn, _ = tiny_db
+    intervals.ensure(conn, "binning")
+    conn.execute("DELETE FROM gene_bin")
+    conn.commit()
+
+    intervals.ensure(conn, "binning")
+    assert conn.scalar("SELECT COUNT(*) FROM gene_bin") == 0, "ensure rebuilt it"
+
+    load.create_schema(conn, SQL_DIR)
+    assert conn.scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'gene_bin'") == 0
+
+
+def test_q7_order_is_total(tiny_db):
+    """Ties on both counts fall back to gene_id, so the result file is stable."""
+    statement = queries.BY_NAME["Q7"].sql(SQL_DIR)
+    assert statement.rstrip().rstrip(";").endswith("g.gene_id")

@@ -15,7 +15,7 @@ relationships.
 transcripts rather than duplicated per transcript. 26,970 distinct exons support 97,742
 transcript–exon links, so the average exon is used by 3.6 transcripts. Modelling that as a
 junction table is what makes Q7 answerable at all: *how much of a gene's exon set is
-constitutive, and how much is alternative?* PLCB4 turns out to have 172 distinct exons of
+shared between transcripts, and how much is used by only one?* PLCB4 turns out to have 172 distinct exons of
 which 98 are shared across two or more transcripts.
 
 Duplicating exons per transcript would have been simpler to load and would have made that
